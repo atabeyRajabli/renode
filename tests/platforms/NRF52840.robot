@@ -381,3 +381,16 @@ Should Scan The I2C Bus Correctly
 
     Write Line To Uart        print("S:", i.scan())
     Wait For Line On Uart     S: \\[118\\]    treatAsRegex=true
+
+Should Implement Three NVIC Priority Bits
+    Execute Command           mach create
+    Execute Command           machine LoadPlatformDescriptionFromString ${STANDARD}
+
+    # The nRF52840 implements 3 priority bits, so only bits [7:5] of each priority field are writable
+    Execute Command           sysbus WriteDoubleWord 0xE000ED1C 0xFF000000
+    ${shpr2}=  Execute Command  sysbus ReadDoubleWord 0xE000ED1C
+    Should Be Equal As Integers  ${shpr2}  0xE0000000
+
+    Execute Command           sysbus WriteDoubleWord 0xE000E400 0xFFFFFFFF
+    ${ipr0}=  Execute Command   sysbus ReadDoubleWord 0xE000E400
+    Should Be Equal As Integers  ${ipr0}  0xE0E0E0E0
