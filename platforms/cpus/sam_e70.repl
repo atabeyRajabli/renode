@@ -35,8 +35,7 @@ phy: Network.EthernetPhysicalLayer @ gem 0
     AutoNegotiationLinkPartnerBasePageAbility: 0x0001
 
 trng: Miscellaneous.SAM_TRNG @ sysbus 0x40070000
-    // our model does not support interrupts yet, but if it did:
-    // -> nvic@57
+    -> nvic@57
 
 PMC_SR: Python.PythonPeripheral @ sysbus 0x400E0668
     size: 0x4

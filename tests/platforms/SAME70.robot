@@ -19,6 +19,13 @@ ${EXPECTED_PTP_TIME_SOURCE}                        \xa0
 
 ${SAM_GMAC_PTP_TIMER_SECONDS_REG}                  0x1D0
 
+${TRNG_CR}                                         0x40070000
+${TRNG_IER}                                        0x40070010
+${TRNG_IDR}                                        0x40070014
+${TRNG_ISR}                                        0x4007001C
+${TRNG_KEY_ENABLE}                                 0x524E4701
+${TRNG_KEY_DISABLE}                                0x524E4700
+
 ${ZEPHYR_MASTER_ELF}                               https://dl.antmicro.com/projects/renode/sam-e70_xplained--gptp-zephyr-gm.elf-s_2087900-49bb30b12c6ca60206c923771cd9cb04c09d5f35
 ${ZEPHYR_SLAVE_ELF}                                https://dl.antmicro.com/projects/renode/sam-e70_xplained--gptp-zephyr-nogm.elf-s_2085692-204437fef2ce19260e916a358b657d2691c9df28
 
@@ -360,6 +367,28 @@ Setup Multi Node Scenario
 
     Execute Command                                emulation SetGlobalSerialExecution True
 
+####################
+### TRNG HELPERS ###
+####################
+
+Create TRNG Machine
+    Execute Command                                mach create
+    Execute Command                                machine LoadPlatformDescription @platforms/cpus/sam_e70.repl
+    # No firmware is loaded, so keep the CPU halted and only let virtual time pass
+    Execute Command                                cpu IsHalted true
+
+TRNG Data Ready Should Be
+    [Arguments]   ${expected}
+
+    ${isr} =                                       Execute Command  sysbus ReadDoubleWord ${TRNG_ISR}
+    Should Be Equal As Integers                    ${isr}  ${expected}
+
+TRNG IRQ Should Be
+    [Arguments]   ${expected}
+
+    ${irq} =                                       Execute Command  sysbus.trng IRQ
+    Should Be Equal                                ${irq.strip()}  GPIO: ${expected}
+
 *** Test Cases ***
 
 Single Node Should Send A PDelay Request Packet
@@ -438,3 +467,54 @@ Slave Should Sync Its Clock To Master
     Execute Command                                emulation RunFor "5"
 
     Should Have Synchronized Clocks                slave  master
+
+TRNG Should Set Data Ready After Enable And Clear It On Read
+    Create TRNG Machine
+
+    TRNG Data Ready Should Be                      0
+    Execute Command                                sysbus WriteDoubleWord ${TRNG_CR} ${TRNG_KEY_ENABLE}
+    # No time has passed, so no value is ready yet
+    TRNG Data Ready Should Be                      0
+
+    Execute Command                                emulation RunFor "0.00001"
+    TRNG Data Ready Should Be                      1
+    # The previous read cleared DATRDY
+    TRNG Data Ready Should Be                      0
+
+    Execute Command                                emulation RunFor "0.00001"
+    TRNG Data Ready Should Be                      1
+
+TRNG Should Not Set Data Ready While Disabled
+    Create TRNG Machine
+
+    Execute Command                                sysbus WriteDoubleWord ${TRNG_CR} ${TRNG_KEY_ENABLE}
+    Execute Command                                emulation RunFor "0.00001"
+    Execute Command                                sysbus WriteDoubleWord ${TRNG_CR} ${TRNG_KEY_DISABLE}
+    TRNG Data Ready Should Be                      0
+
+    Execute Command                                emulation RunFor "0.00001"
+    TRNG Data Ready Should Be                      0
+
+    # ENABLE without the key is ignored
+    Execute Command                                sysbus WriteDoubleWord ${TRNG_CR} 0x1
+    Execute Command                                emulation RunFor "0.00001"
+    TRNG Data Ready Should Be                      0
+
+TRNG IRQ Should Follow Data Ready And Interrupt Mask
+    Create TRNG Machine
+
+    Execute Command                                sysbus WriteDoubleWord ${TRNG_CR} ${TRNG_KEY_ENABLE}
+    Execute Command                                emulation RunFor "0.00001"
+    TRNG IRQ Should Be                             unset
+
+    Execute Command                                sysbus WriteDoubleWord ${TRNG_IER} 0x1
+    TRNG IRQ Should Be                             set
+
+    Execute Command                                sysbus WriteDoubleWord ${TRNG_IDR} 0x1
+    TRNG IRQ Should Be                             unset
+
+    Execute Command                                sysbus WriteDoubleWord ${TRNG_IER} 0x1
+    TRNG IRQ Should Be                             set
+    # Reading TRNG_ISR clears DATRDY and with it the interrupt
+    TRNG Data Ready Should Be                      1
+    TRNG IRQ Should Be                             unset
